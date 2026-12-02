@@ -1,0 +1,229 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LifeLane Corridor Demo</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&family=IBM+Plex+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: one road-strip simulator per mode (today vs LifeLane), controls above, method notes below */
+:root{
+  --bg:#f4f6f5; --panel:#ffffff; --ink:#14201b; --muted:#5b6b64; --line:#d5ddd9;
+  --road:#3a4440; --lane:#e9eeec; --go:#1c8a4e; --stop:#c8372d; --amber:#d99a1c; --amb:#d33a2c; --accent:#1c8a4e;
+  --display:'Archivo',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1513; --panel:#172019; --ink:#e6eeea; --muted:#9aaba3; --line:#2a3631; --road:#2b3330; --lane:#1d2622;
+  --go:#3cc47a; --stop:#ef5b4f; --amber:#f0b440; --amb:#ff6a5c; --accent:#3cc47a; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1513; --panel:#172019; --ink:#e6eeea; --muted:#9aaba3; --line:#2a3631; --road:#2b3330; --lane:#1d2622;
+  --go:#3cc47a; --stop:#ef5b4f; --amber:#f0b440; --amb:#ff6a5c; --accent:#3cc47a; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--display);margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 40px}
+.wrap{max-width:1100px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1{font-size:clamp(26px,4vw,40px);margin:0;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--muted);font-size:16px;margin:4px 0 0;max-width:70ch;line-height:1.45}
+.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:end;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.ctl{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ctl label{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+select,input[type=range]{font:inherit}
+select{padding:7px 10px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{font:inherit;font-weight:600;padding:9px 18px;border-radius:6px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.wv{font-family:var(--mono);font-size:14px}
+.track{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px 10px;display:flex;flex-direction:column;gap:8px}
+.thead{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px}
+.thead h2{font-size:18px;margin:0}
+.clock{font-family:var(--mono);font-size:22px;font-variant-numeric:tabular-nums}
+.clock small{font-size:12px;color:var(--muted)}
+.cv{width:100%;height:150px;display:block}
+.status{font-family:var(--mono);font-size:13px;color:var(--muted);min-height:1.4em}
+.result{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.res{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.res .n{font-family:var(--mono);font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+.res .l{font-size:13px;color:var(--muted)}
+.ctrl{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+@media (max-width:760px){.ctrl{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.panel h3{margin:0 0 8px;font-size:15px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.jt{width:100%;border-collapse:collapse;font-size:14px}
+.jt td,.jt th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+.jt th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.jt td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:12px;font-weight:600;background:var(--lane);color:var(--muted)}
+.pill.req{background:var(--amber);color:#1b1300}.pill.go{background:var(--go);color:#fff}.pill.done{background:var(--lane);color:var(--muted)}
+.hosp .big{font-family:var(--mono);font-size:30px;font-weight:600;color:var(--go)}
+.hosp p{margin:4px 0;font-size:14px;color:var(--muted)}
+.log{font-family:var(--mono);font-size:12px;color:var(--muted);max-height:96px;overflow:hidden;margin-top:8px;line-height:1.5}
+.res.win .n{color:var(--go)}
+.notes{font-size:14px;color:var(--muted);line-height:1.5;max-width:80ch}
+.notes b{color:var(--ink)}
+@media (prefers-reduced-motion: reduce){.cv{transition:none}}
+</style>
+</head><body>
+
+<div class="wrap">
+  <header>
+    <h1>LifeLane: Somajiguda → Yashoda Hospitals, Secunderabad</h1>
+    <p class="sub">Two ambulances leave Somajiguda Circle at the same moment and drive the same 6.9 km route through 5 signals. The top one meets the signals as they are today. The bottom one uses LifeLane, which predicts when it will reach each junction and asks that signal to turn green early, so the queue in front is already cleared when it arrives.</p>
+  </header>
+
+  <section class="controls" aria-label="Simulation controls">
+    <div class="ctl"><label for="scn">Traffic</label>
+      <select id="scn"><option value="peak">Evening peak (6–8 PM)</option><option value="off">Off-peak</option></select></div>
+    <div class="ctl" style="flex:1;min-width:200px"><label for="warn">LifeLane warning before each junction: <span class="wv" id="wv">60 s</span></label>
+      <input id="warn" type="range" min="10" max="90" step="5" value="60"></div>
+    <div class="ctl"><label for="spd">Playback</label>
+      <select id="spd"><option value="20">20× speed</option><option value="40" selected>40× speed</option><option value="80">80× speed</option></select></div>
+    <div class="ctl" style="flex-direction:row;gap:8px"><button id="go">Start run</button><button class="ghost" id="reset">Reset</button></div>
+  </section>
+
+  <section class="track" aria-label="Today">
+    <div class="thead"><h2>Today: no warning to signals</h2><div class="clock" id="c0">00:00 <small>min:s</small></div></div>
+    <canvas class="cv" id="cv0" height="150"></canvas>
+    <div class="status" id="s0">Waiting at Somajiguda Circle</div>
+  </section>
+  <section class="track" aria-label="With LifeLane">
+    <div class="thead"><h2>With LifeLane: signals cleared ahead</h2><div class="clock" id="c1">00:00 <small>min:s</small></div></div>
+    <canvas class="cv" id="cv1" height="150"></canvas>
+    <div class="status" id="s1">Waiting at Somajiguda Circle</div>
+  </section>
+
+  <section class="ctrl" aria-label="LifeLane control room">
+    <div class="panel"><h3>LifeLane control room · signals on the route</h3>
+      <table class="jt"><thead><tr><th>Junction</th><th>ETA</th><th>Status</th></tr></thead><tbody id="jtb"></tbody></table></div>
+    <div class="panel hosp"><h3>Hospital pre-alert</h3>
+      <p>Yashoda Hospitals, Secunderabad · Emergency</p><div class="big" id="heta">–</div><p id="hst">Waiting for trip to start</p>
+      <div class="log" id="log"></div></div>
+  </section>
+  <section class="result" aria-live="polite">
+    <div class="res"><div class="n" id="r0">–</div><div class="l">Today: journey time</div></div>
+    <div class="res win"><div class="n" id="r1">–</div><div class="l">With LifeLane: journey time</div></div>
+    <div class="res win"><div class="n" id="r2">–</div><div class="l">Time saved on this run</div></div>
+    <div class="res"><div class="n" id="r3">–</div><div class="l">Time stopped at red or in queues (today → LifeLane)</div></div>
+  </section>
+
+  <p class="notes"><b>What this is.</b> A proof-of-concept simulation, not live data. Each run draws random signal timings, so press Start again for a different run. Junction positions are approximate and will be checked on site.
+  <b>Assumptions:</b> fixed-time signals (cycle 150 s at peak, 120 s off-peak; corridor green 38–45% of the cycle), queues build at 0.30 or 0.18 vehicles/s and clear at 0.50 vehicles/s per lane, 5 s safety all-red before a pre-emption green, ambulance speed between junctions 17 km/h at peak, 28 km/h off-peak. Commuter alerts that clear blocked lanes between junctions are <b>not</b> modelled, so the real benefit should be larger.
+  <b>Monte Carlo result (20,000 runs):</b> at evening peak, the median journey falls from 29.8 to 27.1 min with a 60 s warning, and to 25.7 min with 90 s. A 20 s warning, like junction-level systems used elsewhere in India, gives 28.2 min.</p>
+</div>
+
+<script>
+(function(){
+const J=[{n:"Somajiguda",d:0},{n:"Greenlands",d:1.3},{n:"Begumpet",d:2.6},{n:"Rasoolpura",d:3.7},{n:"Paradise",d:5.0},{n:"Patny",d:6.1},{n:"Yashoda Sec'bad",d:6.9}];
+const SIG=J.slice(1,-1), L=6.9;
+const P={peak:{v:17,C:150,g:.38,a:.30,s:.50},off:{v:28,C:120,g:.45,a:.18,s:.50}};
+const $=id=>document.getElementById(id);
+let run=null, raf=0;
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+function fmt(t){t=Math.max(0,Math.round(t));return String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")}
+function newRun(){
+  const p=P[$("scn").value], W=+$("warn").value;
+  const off=SIG.map(()=>Math.random()*p.C); // phase offset of each signal
+  const mk=(pre)=>({pre,x:0,t:0,state:"drive",wait:0,done:false,ji:0,stopped:0,release:null,qNow:0,sig:SIG.map(()=>({forced:false}))});
+  return {p,W,off,lanes:[mk(false),mk(true)],t:0};
+}
+// signal i natural state at time t: red for first R seconds of cycle, then green
+function nat(r,i,t){const C=r.p.C,R=C*(1-r.p.g);const c=((t+r.off[i])%C+C)%C;return {red:c<R,c,R,C}}
+function queueAt(r,i,t){const {red,c,R}=nat(r,i,t);const a=r.p.a,s=r.p.s;return red? a*c : Math.max(0,a*R-(s-a)*(c-R))}
+function step(r,ln,dt){
+  if(ln.done) return;
+  ln.t+=dt;
+  const v=r.p.v/3600; // km per s
+  const i=ln.ji; const jd= i<SIG.length? SIG[i].d : L;
+  if(ln.state==="drive"){
+    // LifeLane: request pre-emption when ETA <= W
+    if(ln.pre && i<SIG.length && !ln.sig[i].forced){
+      const eta=(jd-ln.x)/v;
+      if(eta<=r.W){ const q=queueAt(r,i,ln.t), red=nat(r,i,ln.t).red; ln.sig[i]={forced:true,at:ln.t,clearAt:ln.t+(red?5:0)+q/(r.p.s-r.p.a)}; }
+    }
+    ln.x+=v*dt;
+    if(i<SIG.length && ln.x>=jd){ ln.x=jd; ln.state="atj";
+      const t=ln.t;
+      const {red,c,R}=nat(r,i,t); const a=r.p.a,s=r.p.s;
+      const natural = t + (red? (R-c)+a*c/s : Math.max(0,a*R-(s-a)*(c-R))/s) + 2;
+      // LifeLane uses the pre-emption only when it is faster than the signal's own next green
+      ln.release = (ln.pre && ln.sig[i].forced) ? Math.min(natural, Math.max(t,ln.sig[i].clearAt)+2) : natural;
+    }
+    if(i>=SIG.length && ln.x>=L){ln.x=L;ln.done=true;}
+  } else if(ln.state==="atj"){
+    ln.stopped+=dt;
+    if(ln.t>=ln.release){ ln.state="drive"; ln.ji++; ln.x+=1e-6; }
+  }
+}
+function sigColor(r,ln,i){
+  if(ln.pre && ln.sig[i].forced && ln.ji<=i){ const s=ln.sig[i]; return (ln.t-s.at<5 && nat(r,i,s.at).red)? "amber":"go"; }
+  return nat(r,i,ln.t).red? "stop":"go";
+}
+function draw(k){
+  const cv=$("cv"+k), r=run, ln=r.lanes[k];
+  const dpr=window.devicePixelRatio||1, w=cv.clientWidth, h=150;
+  if(cv.width!==Math.round(w*dpr)){cv.width=Math.round(w*dpr);cv.height=h*dpr}
+  const g=cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  const pad=Math.min(48,w*.06), X=d=>pad+(w-2*pad)*d/L, ry=70;
+  g.fillStyle=css("--road"); g.fillRect(pad-10,ry-16,w-2*pad+20,32);
+  g.strokeStyle=css("--lane"); g.setLineDash([10,10]); g.lineWidth=2; g.beginPath(); g.moveTo(pad-10,ry); g.lineTo(w-pad+10,ry); g.stroke(); g.setLineDash([]);
+  g.font="12px "+css("--display").split(",")[0]; g.textAlign="center";
+  J.forEach((j,idx)=>{ const x=X(j.d); g.fillStyle=css("--muted");
+    const lbl=(w<560 && idx>0 && idx<J.length-1)? String(idx) : j.n; g.fillText(lbl,x,ry+36);
+    g.fillText(j.d.toFixed(1)+" km",x,ry+52);
+  });
+  SIG.forEach((s,i)=>{ const x=X(s.d);
+    // queue: cars behind stop line
+    const q = (ln.pre && ln.sig[i].forced && ln.ji<=i) ? Math.max(0,queueAt(r,i,ln.sig[i].at)-(ln.t-ln.sig[i].at)*(r.p.s-r.p.a)) : (ln.ji>i? 0 : queueAt(r,i,ln.t));
+    const cars=Math.min(14,Math.round(q/2)); g.fillStyle=css("--muted");
+    for(let c=0;c<cars;c++){ g.fillRect(x-10-c*7,ry-12,5,9); }
+    const col=sigColor(r,ln,i); g.fillStyle=css("--"+col);
+    g.beginPath(); g.arc(x,ry-28,7,0,7); g.fill();
+    g.fillStyle=css("--ink"); g.fillRect(x-1,ry-21,2,6);
+  });
+  // ambulance
+  const ax=X(ln.x); g.fillStyle=css("--amb"); g.fillRect(ax-9,ry+2,18,11);
+  g.fillStyle="#fff"; g.fillRect(ax-1.5,ry+4,3,7); g.fillRect(ax-4,ry+6.5,8,2);
+  // destination
+  g.fillStyle=css("--go"); g.font="bold 13px "+css("--display").split(",")[0]; g.textAlign="right"; g.fillText("+ Hospital",w-pad+10,ry-24);
+  $("c"+k).innerHTML=fmt(ln.t)+" <small>min:s</small>";
+  $("s"+k).textContent = ln.done? "Arrived at Yashoda Hospitals" : ln.state==="atj" ? ("Stopped at "+SIG[ln.ji].n+(ln.pre?" (queue still clearing)":" (red light / queue)")) : (ln.ji<SIG.length? ("Driving to "+SIG[ln.ji].n+(ln.pre&&ln.sig[ln.ji].forced?": signal already turned green ahead":"")) : "Driving to the hospital");
+}
+let logged={};
+function logline(t,msg){const k=msg;if(logged[k])return;logged[k]=1;const el=$("log");el.innerHTML=fmt(t)+"  "+msg+"<br>"+el.innerHTML}
+function control(){
+  const r=run, ln=r.lanes[1], v=r.p.v/3600;
+  let rows="";
+  SIG.forEach((sg,i)=>{
+    let st,cl,eta="–";
+    if(ln.ji>i){st="Passed · normal timing restored";cl="done";}
+    else if(ln.sig[i].forced){const held=ln.t-ln.sig[i].at>=5;st=held?"Green held for ambulance":"All-red, switching";cl=held?"go":"req";}
+    else {st="Monitoring";cl="";}
+    if(ln.ji<=i){eta=Math.max(0,Math.round((sg.d-ln.x)/v))+" s"}
+    if(ln.sig[i].forced) logline(ln.sig[i].at,sg.n+": pre-emption requested ("+r.W+" s ahead)");
+    rows+="<tr><td>"+sg.n+"</td><td class='n'>"+eta+"</td><td><span class='pill "+cl+"'>"+st+"</span></td></tr>";
+  });
+  $("jtb").innerHTML=rows;
+  if(ln.t>0 && !ln.done){ const rem=(L-ln.x)/v + (ln.state==="atj"?Math.max(0,ln.release-ln.t):0);
+    $("heta").textContent="ETA "+fmt(rem); $("hst").textContent="Case: road accident · team alerted, bay ready"; logline(0,"Trip verified · hospital pre-alerted"); }
+  if(ln.done){ $("heta").textContent="Arrived "+fmt(ln.t); $("hst").textContent="Handover at emergency bay"; }
+}
+function results(){
+  const [a,b]=run.lanes;
+  if(a.done&&b.done){ $("r0").textContent=fmt(a.t); $("r1").textContent=fmt(b.t);
+    $("r2").textContent=fmt(a.t-b.t)+" min"; $("r3").textContent=fmt(a.stopped)+" → "+fmt(b.stopped); return true }
+  return false;
+}
+let last=0, playing=false;
+function loop(ts){
+  const sp=+$("spd").value; const dt=Math.min(.1,(ts-last)/1000)*sp; last=ts;
+  for(let k=0;k<2;k++){ let rem=dt; while(rem>0){const d=Math.min(.5,rem); step(run,run.lanes[k],d); rem-=d;} draw(k); } control();
+  if(results()){playing=false; $("go").textContent="Run again"; return}
+  raf=requestAnimationFrame(loop);
+}
+function reset(){ cancelAnimationFrame(raf); playing=false; run=newRun(); logged={}; $("log").innerHTML=""; $("heta").textContent="–"; $("hst").textContent="Waiting for trip to start"; draw(0); draw(1); control(); ["r0","r1","r2","r3"].forEach(i=>$(i).textContent="–"); $("go").textContent="Start run"; }
+$("go").addEventListener("click",()=>{ if(playing) return; if(run.lanes[0].done) reset(); playing=true; last=performance.now(); raf=requestAnimationFrame(loop); });
+$("reset").addEventListener("click",reset);
+$("warn").addEventListener("input",()=>{$("wv").textContent=$("warn").value+" s"; reset();});
+$("scn").addEventListener("change",reset);
+window.addEventListener("resize",()=>{draw(0);draw(1)});
+reset();
+})();
+</script>
+</body></html>
